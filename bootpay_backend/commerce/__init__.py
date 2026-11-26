@@ -281,6 +281,7 @@ __all__ = [
     'INVOICE_SEND_TYPE_EMAIL',
     'INVOICE_SEND_TYPE_PUSH',
     'CommerceInvoiceItem',
+    'CommerceInvoiceProduct',
     'CommerceInvoice',
     'InvoiceListParams',
     'InvoiceCreateParams',

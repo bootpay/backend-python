@@ -28,7 +28,7 @@ class NoticeModule:
         :param view: 'all' 이면 비공개 공지까지 (supervisor 전용)
         :param supervisor: 운영자 모드 여부
         :param idempotency_key: 미지정시 자동 생성
-        :return: {'items': List[Notice], 'total': int}
+        :return: {'list': List[Notice], 'count': int}
         """
         query = urlencode(self._compact({
             'page': page,

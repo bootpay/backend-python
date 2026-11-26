@@ -1,3 +1,32 @@
+### 2.12.0
+
+#### 동작 변경 — 자동이체 빌링키 발급의 현금영수증 기본값 제거
+
+* `request_subscribe_automatic_transfer_billing_key(cash_receipt_type=...)` 기본값을 `'소득공제'` 에서 `None` 으로 바꿨다.
+  서버는 빌링키에 `cash_receipt_type` 이 있으면 그 빌링키로 결제할 때마다 현금영수증을 자동 발행하므로(발행 번호가 없으면 `phone`),
+  지정하지 않아도 매 결제 현금영수증이 나갔다. 이제 지정할 때만 발행된다 — 계속 발행하려면 `cash_receipt_type='소득공제'` 를 명시한다.
+
+#### 동작 변경 — 청구서 발송 타입 상수 값 정정
+
+* 서버(1 알림톡 · 2 문자 · 3 이메일 · 4 웹훅)와 값이 뒤바뀌어 있었다. `INVOICE_SEND_TYPE_KAKAO` 2 → 1, `INVOICE_SEND_TYPE_SMS` 1 → 2.
+  이 상수로 `send_types` 를 만들던 코드는 이제 이름대로 발송된다(전에는 SMS 상수가 알림톡, KAKAO 상수가 문자로 나갔다).
+* `INVOICE_SEND_TYPE_PUSH`(4) 는 남기되 deprecated — 청구서 발송에 쓰이지 않는다(서버가 무시한다).
+
+#### 커머스 타입 힌트를 서버에 맞춤 (런타임 동작 변경 없음)
+
+* `CommerceProduct.desc`, `CommerceInvoice` 에 `products`(`CommerceInvoiceProduct`) · `use_notification` · `invoice_url`,
+  `RequestCancelParameter` 에 `cancel_id` · `cancel_price` · `cancel_tax_free_price` · `cancel_message` · `cancel_requester` 추가.
+* `ProductStatusParams` 에 재고 필드 `use_stock` · `stock` · `use_stock_safe` · `stock_safe` · `use_option_stock` 추가 — 서버 `PUT /v1/products/:id/status` 가 읽는다.
+  「재고는 update 로」 안내를 정정했다. ⚠️ stock · stock_safe 를 보내지 않으면 서버가 0 으로 저장한다(서버 수정 전) — 상태만 바꿀 때도 현재 재고를 함께 보낸다.
+* 주문 · 구독 `status` 를 `Union[int, str]` 로 — 응답은 `'payment_completed'` 같은 enum 문자열로 온다. 목록 필터도 둘 다 받는다.
+
+#### docstring 정정
+
+* `BootpayBackend` · `BootpayCommerceResource`: API 오류는 예외가 아니라 `{'error_code', 'message'}` dict 로 돌아온다고 명시.
+* 커머스 목록 메서드 반환을 서버 응답대로 `{'list', 'count'}` 로 정정(`{'items', 'total'}` 아님). `order_cancel.list` 는 주문을 못 찾으면 오류다.
+* `invoice.notify` 의 `send_types` 번호를 서버 기준(1 알림톡 · 2 문자 · 3 이메일)으로 정정.
+* `product.products` 의 「keyword 를 서버가 읽지 않는다」 안내 정정 — 서버가 읽는다.
+
 ### 2.11.0
 
 #### 엔드포인트별 BOOTPAY-ROLE 고정 (user·supervisor·manager)

@@ -31,7 +31,7 @@ class InquiryModule:
         :param limit: 페이지당 건수 (기본 20)
         :param supervisor: 운영자 모드 여부
         :param idempotency_key: 미지정시 자동 생성
-        :return: {'items': List[Inquiry], 'total': int}
+        :return: {'list': List[Inquiry], 'count': int}
         """
         query = urlencode(self._compact({
             'user_id': user_id,

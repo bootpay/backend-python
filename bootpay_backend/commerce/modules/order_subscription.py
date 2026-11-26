@@ -167,7 +167,7 @@ class OrderSubscriptionModule:
         """
         정기구독 목록 조회
         :param params: 조회 파라미터
-        :return: {'items': List[CommerceOrderSubscription], 'total': int}
+        :return: {'list': List[CommerceOrderSubscription], 'count': int}
         """
         query_params = {}
         if params:

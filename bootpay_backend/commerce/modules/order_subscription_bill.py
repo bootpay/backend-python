@@ -24,7 +24,7 @@ class OrderSubscriptionBillModule:
         ⚠️ 경로가 order_subscription_bills — 언더스코어다 (하이픈 아님).
         page/limit 미지정시 각각 1 / 20 이 적용된다.
         :param params: 조회 파라미터
-        :return: {'items': List[CommerceOrderSubscriptionBill], 'total': int}
+        :return: {'list': List[CommerceOrderSubscriptionBill], 'count': int}
         """
         params = dict(params or {})
         idempotency_key = params.pop('idempotency_key', None)

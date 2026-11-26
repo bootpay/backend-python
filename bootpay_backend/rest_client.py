@@ -5,13 +5,20 @@ import warnings
 
 
 class BootpayBackend:
+    """부트페이 PG REST API 클라이언트.
+
+    반환값: 모든 메서드는 서버 응답 본문을 dict 로 돌려준다(``response.json()``).
+    API 오류(HTTP 4xx/5xx)도 예외가 아니라 ``{'error_code': ..., 'message': ...}`` dict 로 돌아오므로
+    ``if 'error_code' in response:`` 로 실패를 가른다. 예외는 인증 정보 누락(ValueError/RuntimeError)과
+    네트워크 오류(requests 예외)에서만 난다.
+    """
     BASE_URL = {
         'development': 'https://dev-api.bootpay.co.kr/v2',
         'stage': 'https://stage-api.bootpay.co.kr/v2',
         'production': 'https://api.bootpay.co.kr/v2'
     }
     API_VERSION = '5.1.0'
-    SDK_VERSION = '2.11.0'
+    SDK_VERSION = '2.12.0'
 
     def __init__(self, application_id=None, private_key=None, mode='production', client_key=None, secret_key=None):
         # application_id/private_key는 legacy 사용자를 위해 그대로 지원한다.
@@ -434,8 +441,13 @@ class BootpayBackend:
     # 계좌 자동 결제를 위한 빌링키 발급
     def request_subscribe_automatic_transfer_billing_key(self, pg='', order_name='', price=None, tax_free=None, subscription_id='',
                                                          method=None, extra=None, user=None, metadata=None, auth_type='ARS', username='',
-                                                         bank_name='', bank_account='', identity_no='', cash_receipt_type='소득공제',
+                                                         bank_name='', bank_account='', identity_no='', cash_receipt_type=None,
                                                          cash_receipt_identity_no=None, phone=''):
+        """
+        cash_receipt_type: '소득공제' | '지출증빙'. 지정하면 이 빌링키로 결제할 때마다 현금영수증이 자동 발행된다.
+            None(기본)이면 발행하지 않는다.
+        cash_receipt_identity_no: 현금영수증 발행 번호. 비우면 서버가 phone 으로 발행한다.
+        """
         return self.__request(method='post', url=self.__entrypoints('request/subscribe/automatic-transfer'), data={
             "pg": pg,
             "order_name": order_name,

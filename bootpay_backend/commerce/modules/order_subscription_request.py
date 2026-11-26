@@ -36,7 +36,7 @@ class OrderSubscriptionRequestModule:
         project_id 를 주면 supervisor 모드(프로젝트 전체 검색), 없으면 본인 요청만 조회한다.
         page/limit 미지정시 각각 1 / 20 이 적용된다.
         :param params: 조회 파라미터
-        :return: {'items': List[OrderSubscriptionRequest], 'total': int}
+        :return: {'list': List[OrderSubscriptionRequest], 'count': int}
         """
         params = dict(params or {})
         idempotency_key = params.pop('idempotency_key', None)

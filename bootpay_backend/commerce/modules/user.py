@@ -197,7 +197,7 @@ class UserModule:
            member_type 으로 보내면 에러 없이 조용히 무시되고 전체 목록이 돌아온다.
            기존 호출 호환을 위해 member_type 도 받아 membership_type 으로 매핑한다.
         :param params: 조회 파라미터
-        :return: {'items': List[CommerceUser], 'total': int}
+        :return: {'list': List[CommerceUser], 'count': int}
         """
         query_params = {}
         if params:

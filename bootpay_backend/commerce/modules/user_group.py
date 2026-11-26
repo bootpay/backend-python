@@ -31,7 +31,7 @@ class UserGroupModule:
         """
         사용자 그룹 목록 조회
         :param params: 조회 파라미터
-        :return: {'items': List[CommerceUserGroup], 'total': int}
+        :return: {'list': List[CommerceUserGroup], 'count': int}
         """
         query_params = {}
         if params:

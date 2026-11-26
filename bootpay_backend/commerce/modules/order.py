@@ -22,7 +22,7 @@ class OrderModule:
         """
         주문 목록 조회
         :param params: 조회 파라미터
-        :return: {'items': List[CommerceOrder], 'total': int}
+        :return: {'list': List[CommerceOrder], 'count': int}
         """
         query_params = {}
         if params:

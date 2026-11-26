@@ -8,7 +8,12 @@ from ..rest_client import BootpayBackend
 
 
 class BootpayCommerceResource:
-    """Commerce API 베이스 리소스 클래스"""
+    """Commerce API 베이스 리소스 클래스
+
+    get/post/put/delete 는 서버 응답 본문을 dict 로 돌려준다.
+    API 오류(HTTP 4xx/5xx)도 예외가 아니라 ``{'error_code': ..., 'message': ...}`` dict 로 돌아오므로
+    ``if 'error_code' in response:`` 로 실패를 가른다.
+    """
 
     API_ENTRYPOINTS = {
         'development': 'https://dev-api.bootapi.com/v1',

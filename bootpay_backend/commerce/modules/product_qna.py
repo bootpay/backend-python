@@ -34,7 +34,7 @@ class ProductQnaModule:
         :param user_jwt: 회원 JWT
         :param supervisor: 운영자 모드 여부
         :param idempotency_key: 미지정시 자동 생성
-        :return: {'items': List[ProductQna], 'total': int}
+        :return: {'list': List[ProductQna], 'count': int}
         """
         query = urlencode(self._compact({
             'product_id': product_id,

@@ -31,7 +31,7 @@ class ProductModule:
            type / period_type / s_at / e_at / category_code 는 보내도 에러 없이 무시되고
            전체 목록이 돌아온다 (하위호환을 위해 전송 자체는 유지한다).
         :param params: 조회 파라미터
-        :return: {'items': List[CommerceProduct], 'total': int}
+        :return: {'list': List[CommerceProduct], 'count': int}
         """
         query_params = {}
         if params:
@@ -67,10 +67,10 @@ class ProductModule:
         상품 목록 조회 (V1 Mall API)
         GET /v1/products
         page/limit 은 미지정시 각각 1 / 20 이 적용되고, 나머지 값은 지정된 것만 전송한다.
-        ⚠️ keyword 는 서버(v1/products_controller#index)가 읽지 않는다 — page/limit/category_id/ex_uid/sort 만 사용하며
-           keyword 를 보내도 조용히 무시된다. 하위호환 때문에 인자는 남겨두되, 검색이 필요하면 서버 지원이 선행되어야 한다.
+        서버(v1/products_controller#index)는 page/limit/keyword/category_id/ex_uid/sort 를 읽는다.
+           type / period_type / s_at / e_at / category_code 는 보내도 무시된다.
         :param params: 조회 파라미터
-        :return: {'items': List[CommerceProduct], 'total': int}
+        :return: {'list': List[CommerceProduct], 'count': int}
         """
         params = dict(params or {})
         user_jwt = params.pop('user_jwt', None)
@@ -180,7 +180,8 @@ class ProductModule:
         """
         상품 판매/노출 상태 변경
         PUT /v1/products/{product_id}/status
-        ⚠️ 재고(stock)는 여기가 아니라 update 로 바꾼다.
+        재고(use_stock · stock · use_stock_safe · stock_safe · use_option_stock)도 여기서 바꾼다.
+        ⚠️ stock · stock_safe 를 보내지 않으면 서버가 0 으로 저장한다(서버 수정 전) — 상태만 바꿀 때도 현재 재고를 함께 보낸다.
         :param params: 상태 변경 파라미터
         :return: CommerceProduct
         """

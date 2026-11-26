@@ -1,5 +1,5 @@
 # Commerce API Types
-from typing import TypedDict, Optional, List, Any, Dict, Literal
+from typing import TypedDict, Optional, List, Any, Dict, Literal, Union
 
 # Common Types
 class ListParams(TypedDict, total=False):
@@ -260,6 +260,7 @@ class CommerceProduct(TypedDict, total=False):
     ex_uid: str
 
     name: str
+    desc: str  # 상품 설명 — 서버가 생성·수정에서 읽는 키
     description: str
     images: List[str]
     type: int
@@ -395,7 +396,7 @@ class MallProductListParams(ProductListParams, total=False):
 
 
 class ProductStatusParams(TypedDict, total=False):
-    # ⚠️ 재고(stock)는 여기가 아니라 update 로 바꾼다.
+    # 재고 필드도 여기서 바꾼다. ⚠️ stock · stock_safe 를 보내지 않으면 서버가 0 으로 저장한다(서버 수정 전) — 상태만 바꿀 때도 현재 재고를 함께 보낸다.
     product_id: str
     status: int
     status_display: bool
@@ -408,15 +409,22 @@ class ProductStatusParams(TypedDict, total=False):
     use_sale_period: bool
     sale_start_at: str
     sale_end_at: str
+    use_stock: bool
+    stock: int
+    use_stock_safe: bool
+    stock_safe: int
+    use_option_stock: bool
     # 미지정시 자동 생성 (Idempotency-Key 헤더로 전송, body 에는 포함되지 않는다)
     idempotency_key: str
 
 
 # Invoice Types
 # Constants
-INVOICE_SEND_TYPE_SMS = 1
-INVOICE_SEND_TYPE_KAKAO = 2
+# 서버 기준(Const::NOTIFICATION_SEND_TYPE_*): 1 알림톡 · 2 문자 · 3 이메일
+INVOICE_SEND_TYPE_KAKAO = 1
+INVOICE_SEND_TYPE_SMS = 2
 INVOICE_SEND_TYPE_EMAIL = 3
+# deprecated: 청구서 발송에 4 는 쓰이지 않는다(서버가 무시한다)
 INVOICE_SEND_TYPE_PUSH = 4
 
 
@@ -426,6 +434,13 @@ class CommerceInvoiceItem(TypedDict, total=False):
     price: int
     qty: int
     tax_free_price: int
+
+
+class CommerceInvoiceProduct(TypedDict, total=False):
+    product_id: str
+    product_option_id: str
+    quantity: int
+    duration: int  # 구독 상품의 구독 기간(회차)
 
 
 class CommerceInvoice(TypedDict, total=False):
@@ -505,6 +520,10 @@ class CommerceInvoice(TypedDict, total=False):
     invoice_items: List[CommerceInvoiceItem]
     selected_users: List[str]
 
+    products: List[CommerceInvoiceProduct]  # 생성 요청 — 등록 상품으로 청구서 항목을 채운다
+    use_notification: bool  # 생성 요청 — True 면 생성과 함께 구매자에게 알림을 보낸다
+    invoice_url: str  # 응답 — 구매자 결제 링크
+
 
 class InvoiceListParams(ListParams, total=False):
     # limit 미지정시 서버 기본값과 동일한 24 로 전송된다.
@@ -575,7 +594,7 @@ class CommerceOrder(TypedDict, total=False):
     user_id: str
     seller_id: str
     project_id: str
-    status: int
+    status: Union[int, str]  # 응답은 enum 문자열로 온다 (예: 'payment_completed')
     currency: int
     is_subscription: bool
     is_leaf: bool
@@ -595,8 +614,8 @@ class CommerceOrder(TypedDict, total=False):
 class OrderListParams(ListParams, total=False):
     user_id: str
     user_group_id: str
-    status: List[int]
-    payment_status: List[int]
+    status: List[Union[int, str]]  # 숫자 또는 enum 문자열
+    payment_status: List[Union[int, str]]  # 숫자 또는 receipt_ready · receipt_success · receipt_fail · receipt_cancelled
     cs_type: str
     search_date_from: str
     search_date_to: str
@@ -633,6 +652,11 @@ class RequestCancelParameter(TypedDict, total=False):
     cancel_reason: str
     cancel_type: int
     refund_price: int
+    cancel_id: str
+    cancel_price: int
+    cancel_tax_free_price: int
+    cancel_message: str
+    cancel_requester: str  # 취소 요청자 이름 — 회원 지정 요청에서는 서버가 '구매자' 로 고정한다
 
 
 class OrderCancelParams(TypedDict, total=False):
@@ -731,7 +755,7 @@ class CommerceOrderSubscription(TypedDict, total=False):
 
     renewal_status: int
     cancel_status: int
-    status: int
+    status: Union[int, str]  # 응답은 enum 문자열로 온다 (예: 'subscribing')
     cancel_at: str
 
 
@@ -744,7 +768,7 @@ class OrderSubscriptionListParams(ListParams, total=False):
     request_type: str
     user_group_id: str
     user_id: str
-    status: int
+    status: Union[int, str]  # 숫자 또는 enum 문자열
     # 주문번호로 구독을 역조회한다
     order_number: str
 

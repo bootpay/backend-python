@@ -33,7 +33,7 @@ class ProductReviewModule:
         :param user_jwt: 회원 JWT
         :param supervisor: 운영자 모드 여부
         :param idempotency_key: 미지정시 자동 생성
-        :return: {'items': List[ProductReview], 'total': int}
+        :return: {'list': List[ProductReview], 'count': int}
         """
         query = urlencode(self._compact({
             'page': page,
