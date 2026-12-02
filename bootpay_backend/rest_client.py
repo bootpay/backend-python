@@ -8,13 +8,18 @@ from .reseller import BootpayResellerMixin
 
 
 def _disposition_filename(disposition):
-    """Content-Disposition 에서 파일명을 꺼낸다 (filename* 우선)."""
+    """Content-Disposition 에서 파일명을 꺼낸다. filename*(RFC 5987 charset'lang'value) 우선."""
     if not disposition:
         return None
-    encoded = re.search(r"filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)", disposition)
+    encoded = re.search(r"""filename\*\s*=\s*"?([^';"]*)'[^']*'([^;"]+)"?""", disposition, re.IGNORECASE)
     if encoded:
-        return urllib.parse.unquote(encoded.group(1).strip().strip('"'))
-    plain = re.search(r'filename\s*=\s*("([^"]*)"|[^;]+)', disposition)
+        charset = encoded.group(1).strip() or 'utf-8'
+        value = encoded.group(2).strip()
+        try:
+            return urllib.parse.unquote(value, encoding=charset, errors='strict')
+        except (LookupError, UnicodeDecodeError):
+            return value
+    plain = re.search(r'filename\s*=\s*("([^"]*)"|[^;]+)', disposition, re.IGNORECASE)
     if plain:
         return (plain.group(2) if plain.group(2) is not None else plain.group(1)).strip()
     return None
@@ -123,10 +128,10 @@ class BootpayBackend(BootpayResellerMixin):
     def _reseller_request(self, method, path, data=None, params=None, headers=None, binary=False):
         """마켓플레이스(리셀러) API 요청기.
 
-        GET·DELETE 는 본문 없이 쿼리로 보내고, 값이 None 인 쿼리는 뺀다.
+        GET·DELETE 는 본문 없이 쿼리로 보내고, 값이 None 인 쿼리는 뺀다(빈 문자열 · 빈 list 는 reseller._query 가 먼저 뺀다).
         빈 본문 200 은 ``{}`` 로, ``binary=True`` 면 ``{'data', 'content_type', 'filename'}`` 로 돌려준다.
         실패는 다른 메서드처럼 ``{'error_code', 'message'}`` dict 다. ``binary=True`` 라도 응답이 JSON 이면
-        2xx 여도 파일이 아니라 오류로 보고 파싱한 dict 를 돌려준다(파싱 실패 · 빈 본문은 -100).
+        2xx 여도 파일이 아니라 오류로 보고 파싱한 dict 를 돌려준다(error_code 가 없거나 파싱 실패 · 빈 본문은 -100).
         헤더는 ``__request`` 처럼 기본 헤더가 이긴다. 기본 헤더에 없는 키(Idempotency-Key 등)만 더해진다.
         """
         self.__require_authentication()
@@ -161,9 +166,16 @@ class BootpayBackend(BootpayResellerMixin):
                 return {}
             return {'error_code': -100, 'message': f'HTTP {response.status_code} 빈 응답'}
         try:
-            return response.json()
+            result = response.json()
         except ValueError:
             return {'error_code': -100, 'message': response.text}
+        # 내려받기에서 파일이 아닌 응답은 오류다 — error_code 가 없으면 -100 을 채운다
+        if binary:
+            if not isinstance(result, dict):
+                return {'error_code': -100, 'message': response.text}
+            if 'error_code' not in result:
+                result = dict(result, error_code=-100)
+        return result
 
     # Get AccessToken
     # Comment by GOSOMI

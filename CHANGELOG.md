@@ -8,11 +8,13 @@
   온보딩(`create_onboarding_session` · `list_seller_onboardings` · `submit_seller_onboarding` · `update_seller_onboarding` · `create_seller_file_grant` · `list_agreements` · `list_onboarding_documents` · `download_onboarding_document`),
   웹훅(`lookup_reseller_webhook` · `update_reseller_webhook` · `lookup_commerce_webhook` · `update_commerce_webhook`), `link_alimtalk_channel` · `lookup_reseller_billing`.
 * 리셀러 본인의 `client_key` / `secret_key` 로 부른다(매 요청 Basic Auth).
-* 본문은 넘긴 인자만 보낸다 — 넘기지 않은 인자는 빠지고 `None` 은 `null` 로 간다. GET · DELETE 는 본문 없이 쿼리로, `None` 인 쿼리는 뺀다.
+* 본문은 넘긴 인자만 보낸다 — 넘기지 않은 인자는 빠지고 `None` 은 `null` 로 간다. GET · DELETE 는 본문 없이 쿼리로, `None` · 빈 문자열 · 빈 list 인 쿼리는 뺀다.
 * `update_seller_payment_resources` 는 `PATCH`. `submit_seller_onboarding(..., idempotency_key=)` 는 `Idempotency-Key` 헤더.
-* `download_onboarding_document` 는 `{'data': bytes, 'content_type', 'filename'}` 을 돌려준다. 실패는 다른 메서드처럼 오류 dict.
+* `download_onboarding_document` 는 `{'data': bytes, 'content_type', 'filename'}` 을 돌려준다. 실패는 다른 메서드처럼 오류 dict — 2xx 라도 응답이 JSON 이면 오류로 보고, `error_code` 가 없으면 `-100` 을 채운다.
+  `filename` 은 `filename*`(RFC 5987 `charset'lang'value`)을 먼저 읽고, 없으면 `filename` 을 읽는다.
 * `test_destroy_provider` 는 성공 시 빈 본문 200 을 `{}` 로 돌려준다.
-* 경로 id 는 URL 인코딩하고, 비어 있으면 요청을 보내지 않고 `ValueError` 를 던진다(빈 id 가 목록 경로로 라우팅되는 것을 막는다).
+* 경로 id 는 URL 인코딩하고, 비어 있거나 공백뿐이면 요청을 보내지 않고 `ValueError` 를 던진다(빈 id 가 목록 경로로 라우팅되는 것을 막는다).
+* 필수값(`list_seller_apps` 의 `provider_id`, `revoke_seller_app_key_chain` · `reissue_seller_app_keys` 의 `app_id` · `target`, `list_key_chain_scopes` 의 `target`)이 `None` · 빈(공백뿐인) 문자열이면 요청 없이 `ValueError`. 웹훅 `url` 은 `None` 만 막고 빈 문자열은 「끄기」로 보낸다.
 * 요청기: 리셀러 전용 `_reseller_request` 를 추가했다(PATCH · 쿼리 · 추가 헤더 · 바이너리 · 빈 본문). 기존 메서드의 요청 경로는 바뀌지 않았다.
 * 테스트: `tests/pg/test_reseller_wire_format.py` (requests mock, 네트워크 없음).
 

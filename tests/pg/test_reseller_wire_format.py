@@ -3,8 +3,10 @@
 메서드마다 HTTP 메서드 · 경로 · 쿼리 · 본문 · 헤더를 고정한다.
   · GET · DELETE 는 본문 없음, None · 빈 문자열 · 빈 list 인 쿼리는 뺀다
   · 본문은 넘긴 인자만 — 넘기지 않은 인자는 빠지고 None 은 null 로 간다
-  · 필수값(provider_id · app_id · target · 웹훅 url)이 None 이면 요청 없이 ValueError
-  · 서류 내려받기는 bytes + content_type + filename, 2xx 라도 JSON 이면 오류 dict
+  · 경로 id · 필수값(provider_id · app_id · target)이 None · 빈(공백뿐인) 문자열이면 요청 없이 ValueError
+  · 웹훅 url 은 None 만 ValueError, 빈 문자열은 「끄기」로 보낸다
+  · Content-Disposition 파일명 — filename*(charset'lang'value) 우선, 따옴표 안의 ; 는 파일명의 일부
+  · 서류 내려받기는 bytes + content_type + filename, 2xx 라도 JSON 이면 오류 dict(error_code 없으면 -100)
   · 테스트 삭제는 빈 본문 200 을 성공으로
 """
 import base64
@@ -60,11 +62,7 @@ def mock(monkeypatch):
     return state
 
 
-SEEN = set()
-
-
 def check(mock, name, call, method, path, query='', body=_NO_BODY):
-    SEEN.add(name)
     result = call(mock['client'])
     req = mock['calls'][-1]
     assert req['method'] == method, name
@@ -196,10 +194,20 @@ def test_download_onboarding_document(mock):
 
 
 def test_download_json_on_2xx_is_error(mock):
-    # error_code 가 없어도 JSON 이면 파일이 아니다 — 파싱한 dict 그대로
-    mock['next'] = _Response(body={'message': '준비 중'}, headers={'Content-Type': 'application/json; charset=utf-8'})
+    # error_code 가 없어도 JSON 이면 파일이 아니다 — 오류 dict 로, error_code 는 -100
+    mock['next'] = _Response(body={'message': '준비 중', 'retry_after': 3}, headers={'Content-Type': 'application/json; charset=utf-8'})
     result = mock['client'].download_onboarding_document('prov_1', 'ob_1', 'business_license')
-    assert result == {'message': '준비 중'}
+    assert result == {'error_code': -100, 'message': '준비 중', 'retry_after': 3}
+    # 오류 상태(4xx)의 JSON 본문에 error_code 가 없어도 -100
+    mock['next'] = _Response(status_code=403, body={'message': '권한 없음'})
+    result = mock['client'].download_onboarding_document('prov_1', 'ob_1', 'business_license')
+    assert result == {'error_code': -100, 'message': '권한 없음'}
+    mock['next'] = _Response(body={'error_code': 2224, 'message': '없음'}, headers={'Content-Type': 'application/json'})
+    result = mock['client'].download_onboarding_document('prov_1', 'ob_1', 'business_license')
+    assert result == {'error_code': 2224, 'message': '없음'}
+    mock['next'] = _Response(body=['x'], headers={'Content-Type': 'application/json'})
+    result = mock['client'].download_onboarding_document('prov_1', 'ob_1', 'business_license')
+    assert result == {'error_code': -100, 'message': '["x"]'}
     mock['next'] = _Response(content=b'not json', headers={'Content-Type': 'application/json'})
     result = mock['client'].download_onboarding_document('prov_1', 'ob_1', 'business_license')
     assert result == {'error_code': -100, 'message': 'not json'}
@@ -225,6 +233,13 @@ def test_query_drops_empty_values(mock):
     lambda c: c.reissue_seller_app_keys('app_1', None),
     lambda c: c.update_commerce_webhook('app_1', None),
     lambda c: c.update_reseller_webhook(None, events=[]),
+    lambda c: c.list_seller_apps(''),
+    lambda c: c.list_seller_apps('  '),
+    lambda c: c.revoke_seller_app_key_chain('k1', '', 'pg'),
+    lambda c: c.revoke_seller_app_key_chain('k1', 'app_1', ' '),
+    lambda c: c.list_key_chain_scopes(''),
+    lambda c: c.reissue_seller_app_keys('\n', 'pg'),
+    lambda c: c.reissue_seller_app_keys('app_1', ''),
 ])
 def test_required_values(mock, call):
     with pytest.raises(ValueError):
@@ -257,15 +272,78 @@ def test_destroy_provider_empty_body(mock):
 def test_path_segment(mock):
     check(mock, 'lookup_seller', lambda c: c.lookup_seller('a/b c'), 'get', 'reseller/seller/a%2Fb%20c')
     before = len(mock['calls'])
-    with pytest.raises(ValueError):
-        mock['client'].lookup_seller('')
+    for call in (lambda c: c.lookup_seller(''), lambda c: c.lookup_seller('   '),
+                 lambda c: c.revoke_seller_app_key_chain(' ', 'app_1', 'pg'),
+                 lambda c: c.update_seller_onboarding('prov_1', '\t', AGREEMENTS)):
+        with pytest.raises(ValueError):
+            call(mock['client'])
     assert len(mock['calls']) == before
 
 
-def test_all_34_methods_covered():
+@pytest.mark.parametrize('disposition, expected', [
+    ("attachment; filename*=UTF-8'ko'%ED%95%9C%EA%B8%80.pdf", '한글.pdf'),
+    ("attachment; filename*=utf-8''%ED%95%9C%EA%B8%80.pdf", '한글.pdf'),
+    ('attachment; filename="fallback.pdf"; filename*=UTF-8\'en-US\'a%20b.pdf', 'a b.pdf'),
+    ("attachment; filename*=ISO-8859-1'en'caf%E9.pdf", 'caf\u00e9.pdf'),
+    ('attachment; filename="a;b.pdf"', 'a;b.pdf'),
+    ('attachment; filename="a;b.pdf"; size=10', 'a;b.pdf'),
+    ('attachment; filename=plain.pdf; size=10', 'plain.pdf'),
+    ('attachment', None),
+])
+def test_download_filename(mock, disposition, expected):
+    mock['next'] = _Response(content=b'%PDF', headers={'Content-Type': 'application/pdf', 'Content-Disposition': disposition})
+    result = mock['client'].download_onboarding_document('prov_1', 'ob_1', 'business_license')
+    assert result['filename'] == expected
+
+
+# 메서드마다 (호출, HTTP 메서드, 경로) — 이 테스트 혼자 돌아도 34개를 모두 부른다
+ALL_METHODS = {
+    'create_seller': (lambda c: c.create_seller('pk_1', '상점', 'a@b.com'), 'post', 'reseller/seller'),
+    'list_sellers': (lambda c: c.list_sellers(), 'get', 'reseller/seller'),
+    'lookup_seller': (lambda c: c.lookup_seller('prov_1'), 'get', 'reseller/seller/prov_1'),
+    'update_seller': (lambda c: c.update_seller('prov_1', zip=''), 'put', 'reseller/seller/prov_1'),
+    'lookup_reseller_me': (lambda c: c.lookup_reseller_me(), 'get', 'reseller/me'),
+    'list_seller_apps': (lambda c: c.list_seller_apps('prov_1'), 'get', 'reseller/seller/app'),
+    'lookup_seller_app': (lambda c: c.lookup_seller_app('app_1'), 'get', 'reseller/seller/app/app_1'),
+    'create_seller_app': (lambda c: c.create_seller_app('prov_1'), 'post', 'reseller/seller/app'),
+    'retry_seller_app_commerce': (lambda c: c.retry_seller_app_commerce('app_1'), 'put', 'reseller/seller/app/commerce/app_1'),
+    'lookup_commerce_webhook': (lambda c: c.lookup_commerce_webhook('app_1'), 'get', 'reseller/seller/app/commerce/app_1/webhook'),
+    'update_commerce_webhook': (lambda c: c.update_commerce_webhook('app_1', ''), 'put', 'reseller/seller/app/commerce/app_1/webhook'),
+    'list_seller_app_payment_methods': (lambda c: c.list_seller_app_payment_methods('app_1'), 'get', 'reseller/seller/app/app_1/payment-methods'),
+    'list_pgs': (lambda c: c.list_pgs(), 'get', 'reseller/pgs'),
+    'update_seller_app_payment_lock': (lambda c: c.update_seller_app_payment_lock('app_1', True), 'put', 'reseller/seller/app/app_1/payment-lock'),
+    'lookup_reseller_billing': (lambda c: c.lookup_reseller_billing(), 'get', 'reseller/billing'),
+    'list_seller_app_key_chains': (lambda c: c.list_seller_app_key_chains('app_1'), 'get', 'reseller/seller/app/key-chain/app_1'),
+    'create_seller_app_key_chain': (lambda c: c.create_seller_app_key_chain('app_1', 'pg', 'k1'), 'post', 'reseller/seller/app/key-chain'),
+    'revoke_seller_app_key_chain': (lambda c: c.revoke_seller_app_key_chain('kc_1', 'app_1', 'pg'), 'delete', 'reseller/seller/app/key-chain/kc_1'),
+    'list_key_chain_scopes': (lambda c: c.list_key_chain_scopes('pg'), 'get', 'reseller/scopes'),
+    'reissue_seller_app_keys': (lambda c: c.reissue_seller_app_keys('app_1', 'pg'), 'post', 'reseller/seller/app/keys/reissue'),
+    'update_seller_payment_resources': (lambda c: c.update_seller_payment_resources('app_1', []), 'patch', 'reseller/seller/app/resource/app_1'),
+    'member_invite': (lambda c: c.member_invite('app_1', 'm@b.com'), 'post', 'reseller/invite'),
+    'create_onboarding_session': (lambda c: c.create_onboarding_session('prov_1', 'pg_join'), 'post', 'reseller/seller/prov_1/onboarding/session'),
+    'list_seller_onboardings': (lambda c: c.list_seller_onboardings('prov_1'), 'get', 'reseller/seller/prov_1/onboarding'),
+    'submit_seller_onboarding': (lambda c: c.submit_seller_onboarding('prov_1', 'nicepay', AGREEMENTS), 'post', 'reseller/seller/prov_1/onboarding'),
+    'update_seller_onboarding': (lambda c: c.update_seller_onboarding('prov_1', 'ob_1', AGREEMENTS), 'put', 'reseller/seller/prov_1/onboarding/ob_1'),
+    'create_seller_file_grant': (lambda c: c.create_seller_file_grant('prov_1', 'business_license'), 'post', 'reseller/seller/prov_1/files/grant'),
+    'list_agreements': (lambda c: c.list_agreements(), 'get', 'reseller/agreements'),
+    'list_onboarding_documents': (lambda c: c.list_onboarding_documents('prov_1', 'ob_1'), 'get', 'reseller/seller/prov_1/onboarding/ob_1/documents'),
+    'download_onboarding_document': (lambda c: c.download_onboarding_document('prov_1', 'ob_1', 'business_license'),
+                                     'get', 'reseller/seller/prov_1/onboarding/ob_1/documents/business_license'),
+    'lookup_reseller_webhook': (lambda c: c.lookup_reseller_webhook(), 'get', 'reseller/webhook'),
+    'update_reseller_webhook': (lambda c: c.update_reseller_webhook(''), 'put', 'reseller/webhook'),
+    'link_alimtalk_channel': (lambda c: c.link_alimtalk_channel('ksp_1', ['app_1']), 'post', 'reseller/alimtalk/channel/link'),
+    'test_destroy_provider': (lambda c: c.test_destroy_provider('prov_1'), 'delete', 'reseller/test/seller/prov_1'),
+}
+
+
+def test_all_34_methods_covered(mock):
     from bootpay_backend.reseller import BootpayResellerMixin
     public = {name for name in dir(BootpayResellerMixin) if not name.startswith('_')}
     assert len(public) == 34
-    if not SEEN:
-        pytest.skip('호출 기록은 이 파일 전체를 돌릴 때만 쌓인다')
-    assert SEEN == public
+    assert set(ALL_METHODS) == public
+    for name, (call, method, path) in ALL_METHODS.items():
+        before = len(mock['calls'])
+        call(mock['client'])
+        assert len(mock['calls']) == before + 1, f'{name}: 요청 1건'
+        req = mock['calls'][-1]
+        assert (req['method'], req['url']) == (method, BASE + path), name

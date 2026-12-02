@@ -30,14 +30,17 @@ def _query(**fields):
             if value is not _UNSET and value is not None and value != '' and value != [] and value != ()}
 
 
-def _required(value, name):
-    """필수값이 None 이거나 빠지면 요청 전에 막는다. 빈 문자열은 허용한다(웹훅 url 의 「끄기」)."""
+def _required(value, name, allow_empty=False):
+    """필수값이 None · 빠짐 · 빈(공백뿐인) 문자열이면 요청 전에 막는다.
+    allow_empty 면 None · 빠짐만 막는다(웹훅 url 의 빈 문자열은 「끄기」)."""
     if value is None or value is _UNSET:
+        raise ValueError(f'{name} 값이 없습니다.')
+    if not allow_empty and isinstance(value, str) and value.strip() == '':
         raise ValueError(f'{name} 값이 없습니다.')
 
 
 def _segment(value):
-    if value is None or value is _UNSET or str(value) == '':
+    if value is None or value is _UNSET or str(value).strip() == '':
         raise ValueError('요청 경로에 빈 id 가 있습니다.')
     return urllib.parse.quote(str(value), safe='')
 
@@ -110,7 +113,7 @@ class BootpayResellerMixin:
     # 커머스 웹훅 설정 — url 은 필수, 빈 문자열이면 끈다
     def update_commerce_webhook(self, app_id, url, events=_UNSET):
         path = f'reseller/seller/app/commerce/{_segment(app_id)}/webhook'
-        _required(url, 'url')
+        _required(url, 'url', allow_empty=True)
         return self._reseller_request('put', path, data=_body(url=url, events=events))
 
     # 프로젝트 결제수단 목록
@@ -232,7 +235,7 @@ class BootpayResellerMixin:
 
     # 리셀러 웹훅 설정 — 보낸 값으로 전체를 바꾼다. 비밀만 바꿀 때도 현재 url · events 를 같이 보낸다
     def update_reseller_webhook(self, url, events=_UNSET, rotate_secret=_UNSET):
-        _required(url, 'url')
+        _required(url, 'url', allow_empty=True)
         return self._reseller_request('put', 'reseller/webhook',
                                       data=_body(url=url, events=events, rotate_secret=rotate_secret))
 

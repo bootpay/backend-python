@@ -494,6 +494,8 @@ commerce.payout.list({
 - 요청 본문은 넘긴 인자만 보냅니다. 넘기지 않은 인자는 빠지고 `None` 은 `null` 로 갑니다 — `update_seller` 에서 `None` 은 그 값을 비웁니다.
 - `update_reseller_webhook` 은 보낸 값으로 설정 전체를 바꿉니다. 비밀만 교체할 때도 현재 `url` · `events` 를 같이 보내세요.
 - 반환은 다른 PG 메서드처럼 응답 dict 이고, 실패는 `{'error_code', 'message'}` dict 입니다.
+- 쿼리는 `None` · 빈 문자열 · 빈 list 인 값을 뺍니다.
+- 경로 id 와 필수값(`provider_id` · `app_id` · `target`)이 비어 있거나 공백뿐이면 요청 없이 `ValueError` 가 납니다. 웹훅 `url` 의 빈 문자열은 「끄기」라 그대로 보냅니다.
 
 | 묶음 | 메서드 |
 |---|---|
