@@ -31,6 +31,7 @@ Python 언어로 작성된 어플리케이션, 프레임워크 등에서 사용�
    - [9-4. 별건 현금영수증 발행 취소](#9-4-별건-현금영수증-발행-취소)
    - [10. 뱅크알람 입금대기](#10-뱅크알람-입금대기-무통장-입금-자동-확인)
    - [11. 입점사 지급 요청](#11-입점사-지급-요청)
+   - [12. 마켓플레이스(리셀러) API](#12-마켓플레이스리셀러-api)
 - [Example 프로젝트](#example-프로젝트)
 - [Documentation](#documentation)
 - [기술문의](#기술문의)
@@ -484,6 +485,56 @@ commerce.payout.list({
 `status`는 `ready` · `held` · `sending` · `requested` · `processing` · `succeeded` · `failed` ·
 `cancelled` · `unknown` · `void` 중 하나입니다. 세 메서드 모두 명시적 `idempotency_key`를 받을 수 있고,
 미지정하면 호출마다 새 UUID를 사용합니다.
+
+## 12. 마켓플레이스(리셀러) API
+
+리셀러가 하위 가맹점 · 프로젝트 · 결제수단 · 키 · 온보딩을 관리하는 API(`/v2/reseller/...`)입니다. PG 클라이언트(`BootpayBackend`)에 붙어 있고,
+**리셀러 본인의 `client_key` / `secret_key`** 로 부릅니다(매 요청 Basic Auth). 하위 셀러 프로젝트의 키가 아닙니다.
+
+- 요청 본문은 넘긴 인자만 보냅니다. 넘기지 않은 인자는 빠지고 `None` 은 `null` 로 갑니다 — `update_seller` 에서 `None` 은 그 값을 비웁니다.
+- `update_reseller_webhook` 은 보낸 값으로 설정 전체를 바꿉니다. 비밀만 교체할 때도 현재 `url` · `events` 를 같이 보내세요.
+- 반환은 다른 PG 메서드처럼 응답 dict 이고, 실패는 `{'error_code', 'message'}` dict 입니다.
+
+| 묶음 | 메서드 |
+|---|---|
+| 가맹점 | `create_seller` · `list_sellers` · `lookup_seller` · `update_seller` · `lookup_reseller_me` · `test_destroy_provider`(개발 환경 전용) |
+| 프로젝트 | `list_seller_apps` · `lookup_seller_app` · `create_seller_app` · `retry_seller_app_commerce` · `member_invite` |
+| 결제 | `list_pgs` · `list_seller_app_payment_methods` · `update_seller_payment_resources` · `update_seller_app_payment_lock` |
+| 키 | `list_seller_app_key_chains` · `create_seller_app_key_chain` · `revoke_seller_app_key_chain` · `reissue_seller_app_keys` · `list_key_chain_scopes` |
+| 온보딩 | `create_onboarding_session` · `list_seller_onboardings` · `submit_seller_onboarding` · `update_seller_onboarding` · `create_seller_file_grant` · `list_agreements` · `list_onboarding_documents` · `download_onboarding_document` |
+| 웹훅 | `lookup_reseller_webhook` · `update_reseller_webhook` · `lookup_commerce_webhook` · `update_commerce_webhook` |
+| 알림톡 · 이용료 | `link_alimtalk_channel` · `lookup_reseller_billing` |
+
+```python
+import os
+from bootpay_backend import BootpayBackend
+
+bootpay = BootpayBackend(client_key=os.environ['BOOTPAY_RESELLER_CLIENT_KEY'],
+                         secret_key=os.environ['BOOTPAY_RESELLER_SECRET_KEY'])
+
+# 하위 가맹점 + 기본 프로젝트 + 첫 결제수단 — 응답의 private_key · resource 원문은 로그에 남기지 마세요
+seller = bootpay.create_seller(
+    primary_key='shop_1024', company_name='부트상점', email='owner@example.com',
+    project={'name': '부트상점', 'real': '실물'},
+    resources=[{'pg': 'nicepay', 'method': 'card', 'sandbox': True}],
+)
+
+# 결제수단 갱신 (PATCH) — 같은 pg+method 의 resource 는 통째로 덮어씁니다
+bootpay.update_seller_payment_resources(seller['apps'][0]['app_id'], [
+    {'pg': 'nicepay', 'method': 'card', 'resource': {'mid': 'MID', 'mkey': 'MKEY'}},
+])
+
+# PG 신청서 접수 — idempotency_key 는 Idempotency-Key 헤더, 나머지 키워드는 신청서 칸
+onboarding = bootpay.submit_seller_onboarding(
+    seller['provider_id'], 'nicepay',
+    [{'code': 'pg_terms', 'version': 3, 'agreed_at': '2026-12-01T10:00:00+09:00', 'ip': '203.0.113.10'}],
+    idempotency_key='onboarding-shop_1024',
+    company_name='부트상점', seller_type=3, regist_no='1234567890',  # ... 신청서 칸
+)
+
+# 사업자등록증 원문 — {'data': bytes, 'content_type', 'filename'}
+file = bootpay.download_onboarding_document(seller['provider_id'], onboarding['onboarding_id'], 'business_license')
+```
 
 ## Example 프로젝트
 

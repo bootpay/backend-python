@@ -1,16 +1,32 @@
 import base64
+import re
 import requests
 import urllib.parse
 import warnings
 
+from .reseller import BootpayResellerMixin
 
-class BootpayBackend:
+
+def _disposition_filename(disposition):
+    """Content-Disposition 에서 파일명을 꺼낸다 (filename* 우선)."""
+    if not disposition:
+        return None
+    encoded = re.search(r"filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)", disposition)
+    if encoded:
+        return urllib.parse.unquote(encoded.group(1).strip().strip('"'))
+    plain = re.search(r'filename\s*=\s*("([^"]*)"|[^;]+)', disposition)
+    if plain:
+        return (plain.group(2) if plain.group(2) is not None else plain.group(1)).strip()
+    return None
+
+
+class BootpayBackend(BootpayResellerMixin):
     """부트페이 PG REST API 클라이언트.
 
     반환값: 모든 메서드는 서버 응답 본문을 dict 로 돌려준다(``response.json()``).
     API 오류(HTTP 4xx/5xx)도 예외가 아니라 ``{'error_code': ..., 'message': ...}`` dict 로 돌아오므로
-    ``if 'error_code' in response:`` 로 실패를 가른다. 예외는 인증 정보 누락(ValueError/RuntimeError)과
-    네트워크 오류(requests 예외)에서만 난다.
+    ``if 'error_code' in response:`` 로 실패를 가른다. 예외는 인증 정보 누락(ValueError/RuntimeError),
+    리셀러 API 의 빈 경로 id · 필수값 누락(ValueError), 네트워크 오류(requests 예외)에서만 난다.
     """
     BASE_URL = {
         'development': 'https://dev-api.bootpay.co.kr/v2',
@@ -103,6 +119,51 @@ class BootpayBackend:
         else:
             response = getattr(requests, method)(url, headers=dict(headers, **default_headers), params=params)
         return response.json()
+
+    def _reseller_request(self, method, path, data=None, params=None, headers=None, binary=False):
+        """마켓플레이스(리셀러) API 요청기.
+
+        GET·DELETE 는 본문 없이 쿼리로 보내고, 값이 None 인 쿼리는 뺀다.
+        빈 본문 200 은 ``{}`` 로, ``binary=True`` 면 ``{'data', 'content_type', 'filename'}`` 로 돌려준다.
+        실패는 다른 메서드처럼 ``{'error_code', 'message'}`` dict 다. ``binary=True`` 라도 응답이 JSON 이면
+        2xx 여도 파일이 아니라 오류로 보고 파싱한 dict 를 돌려준다(파싱 실패 · 빈 본문은 -100).
+        헤더는 ``__request`` 처럼 기본 헤더가 이긴다. 기본 헤더에 없는 키(Idempotency-Key 등)만 더해진다.
+        """
+        self.__require_authentication()
+        request_headers = {
+            'Accept': '*/*' if binary else 'application/json',
+            'BOOTPAY-API-VERSION': self.api_version,
+            'BOOTPAY-SDK-VERSION': self.SDK_VERSION,
+            'BOOTPAY-SDK-TYPE': '302'
+        }
+        authorization = self.__authorization()
+        if authorization:
+            request_headers['Authorization'] = authorization
+        request_headers = dict(headers or {}, **request_headers)
+        query = {key: value for key, value in (params or {}).items() if value is not None}
+        url = self.__entrypoints(path)
+
+        if method in ['post', 'put', 'patch']:
+            response = getattr(requests, method)(url, json=data, headers=request_headers, params=query)
+        else:
+            response = getattr(requests, method)(url, headers=request_headers, params=query)
+
+        content_type = (response.headers or {}).get('Content-Type', '') or ''
+        is_json = 'json' in content_type.lower()
+        if binary and response.ok and not is_json:
+            return {
+                'data': response.content,
+                'content_type': content_type,
+                'filename': _disposition_filename((response.headers or {}).get('Content-Disposition'))
+            }
+        if not response.content:
+            if response.ok and not binary:
+                return {}
+            return {'error_code': -100, 'message': f'HTTP {response.status_code} 빈 응답'}
+        try:
+            return response.json()
+        except ValueError:
+            return {'error_code': -100, 'message': response.text}
 
     # Get AccessToken
     # Comment by GOSOMI

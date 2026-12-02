@@ -1,3 +1,21 @@
+### Unreleased
+
+#### 마켓플레이스(리셀러) API 34종 추가
+
+* PG 클라이언트(`BootpayBackend`)에 `/v2/reseller/...` 메서드 34개를 붙였다(`bootpay_backend/reseller.py` 의 `BootpayResellerMixin`) — 가맹점(`create_seller` · `list_sellers` · `lookup_seller` · `update_seller` · `lookup_reseller_me` · `test_destroy_provider`),
+  프로젝트(`list_seller_apps` · `lookup_seller_app` · `create_seller_app` · `retry_seller_app_commerce` · `member_invite`), 결제(`list_pgs` · `list_seller_app_payment_methods` · `update_seller_payment_resources` · `update_seller_app_payment_lock`),
+  키(`list_seller_app_key_chains` · `create_seller_app_key_chain` · `revoke_seller_app_key_chain` · `reissue_seller_app_keys` · `list_key_chain_scopes`),
+  온보딩(`create_onboarding_session` · `list_seller_onboardings` · `submit_seller_onboarding` · `update_seller_onboarding` · `create_seller_file_grant` · `list_agreements` · `list_onboarding_documents` · `download_onboarding_document`),
+  웹훅(`lookup_reseller_webhook` · `update_reseller_webhook` · `lookup_commerce_webhook` · `update_commerce_webhook`), `link_alimtalk_channel` · `lookup_reseller_billing`.
+* 리셀러 본인의 `client_key` / `secret_key` 로 부른다(매 요청 Basic Auth).
+* 본문은 넘긴 인자만 보낸다 — 넘기지 않은 인자는 빠지고 `None` 은 `null` 로 간다. GET · DELETE 는 본문 없이 쿼리로, `None` 인 쿼리는 뺀다.
+* `update_seller_payment_resources` 는 `PATCH`. `submit_seller_onboarding(..., idempotency_key=)` 는 `Idempotency-Key` 헤더.
+* `download_onboarding_document` 는 `{'data': bytes, 'content_type', 'filename'}` 을 돌려준다. 실패는 다른 메서드처럼 오류 dict.
+* `test_destroy_provider` 는 성공 시 빈 본문 200 을 `{}` 로 돌려준다.
+* 경로 id 는 URL 인코딩하고, 비어 있으면 요청을 보내지 않고 `ValueError` 를 던진다(빈 id 가 목록 경로로 라우팅되는 것을 막는다).
+* 요청기: 리셀러 전용 `_reseller_request` 를 추가했다(PATCH · 쿼리 · 추가 헤더 · 바이너리 · 빈 본문). 기존 메서드의 요청 경로는 바뀌지 않았다.
+* 테스트: `tests/pg/test_reseller_wire_format.py` (requests mock, 네트워크 없음).
+
 ### 2.12.0
 
 #### 동작 변경 — 자동이체 빌링키 발급의 현금영수증 기본값 제거
