@@ -282,7 +282,14 @@ class BootpayBackend(BootpayResellerMixin):
     # Comment by GOSOMI
     def request_subscribe_card_payment(self, billing_key='', order_name='', price=0, tax_free=0, card_quota='00',
                                        card_interest=None, order_id='', items=None, user=None, extra=None,
-                                       feedback_url=None, content_type=None, metadata=None):
+                                       feedback_url=None, content_type=None, metadata=None,
+                                       transfer_date=None, transfer_type=None):
+        """
+        계좌자동이체(효성) 빌링키
+        transfer_date: 배치(batch) 빌링키의 출금일 YYYY-MM-DD (필수, 내일부터 한 달 안). 실시간(realtime) 빌링키에는 보내지 않는다.
+        transfer_type: 선택. 보내면 빌링키의 출금 방식(billing_data.transfer_type)과 같아야 한다.
+        배치 출금과 결과가 확정되지 않은 실시간 출금은 승인 대기(status 7)로 응답하고, 결과는 웹훅·결제 조회로 확인한다.
+        """
         return self.__request(method='post', url=self.__entrypoints('subscribe/payment'), data={
             "billing_key": billing_key,
             "order_name": order_name,
@@ -317,7 +324,9 @@ class BootpayBackend(BootpayResellerMixin):
             "extra": extra,
             "feedback_url": feedback_url,
             "content_type": content_type,
-            "metadata": metadata
+            "metadata": metadata,
+            "transfer_date": transfer_date,
+            "transfer_type": transfer_type
         })
 
     # destroy billing key
@@ -513,10 +522,19 @@ class BootpayBackend(BootpayResellerMixin):
 
     # 계좌 자동 결제를 위한 빌링키 발급
     def request_subscribe_automatic_transfer_billing_key(self, pg='', order_name='', price=None, tax_free=None, subscription_id='',
-                                                         method=None, extra=None, user=None, metadata=None, auth_type='ARS', username='',
+                                                         method=None, extra=None, user=None, metadata=None, auth_type=None, username='',
                                                          bank_name='', bank_account='', identity_no='', cash_receipt_type=None,
-                                                         cash_receipt_identity_no=None, phone=''):
+                                                         cash_receipt_identity_no=None, phone='',
+                                                         identity_name=None, identity_type=None, transfer_type=None,
+                                                         automatic_transfer_user_id=None):
         """
+        identity_name: 예금주 실명 (개인명 또는 회사명). 비우면 예전 이름 username 을 보낸다.
+        identity_type: 'personal'(개인) | 'corporate'(법인). 비우면 실명번호 자릿수로 정한다 (10자리면 법인).
+        auth_type: 비우면 PG 에 맞게 정해진다 (효성 간편서면동의, 그 외 ARS).
+        transfer_type: 'realtime'(실시간이체) | 'batch'(배치). 효성만 쓰고, 비우면 실시간.
+        automatic_transfer_user_id: PG 회원 ID (발급되면 빌링키가 된다). 비우면 부트페이가 만들고, 이미 쓰는 ID 면 거절된다.
+        extra['use_account_verification']: True 면 효성 동의 생성 전에 계좌번호·실명번호를 확인한다 (기본 False).
+
         cash_receipt_type: '소득공제' | '지출증빙'. 지정하면 이 빌링키로 결제할 때마다 현금영수증이 자동 발행된다.
             None(기본)이면 발행하지 않는다.
         cash_receipt_identity_no: 현금영수증 발행 번호. 비우면 서버가 phone 으로 발행한다.
@@ -532,13 +550,16 @@ class BootpayBackend(BootpayResellerMixin):
             "user": user,
             "metadata": metadata,
             "auth_type": auth_type,
-            "username": username,
+            "identity_name": identity_name or username,
+            "identity_no": identity_no,
+            "identity_type": identity_type,
             "bank_name": bank_name,
             "bank_account": bank_account,
-            "identity_no": identity_no,
             "cash_receipt_type": cash_receipt_type,
             "cash_receipt_identity_no": cash_receipt_identity_no,
             "phone": phone,
+            "transfer_type": transfer_type,
+            "automatic_transfer_user_id": automatic_transfer_user_id,
         })
 
 
@@ -547,6 +568,14 @@ class BootpayBackend(BootpayResellerMixin):
         return self.__request(method='post', url=self.__entrypoints('request/subscribe/automatic-transfer/publish'), data={
             "receipt_id": receipt_id
         })
+
+    # 계좌자동이체 요청건 조회 (PG 상태 동기화)
+    def lookup_automatic_transfer_billing_key(self, receipt_id=''):
+        """
+        발급 대기 건은 PG 에서 동의와 계좌 등록이 끝났으면 이때 발급된다.
+        발급된 건은 PG 회원 상태를 billing_data.member_status 로 돌려준다.
+        """
+        return self.__request(method='get', url=self.__entrypoints(f'request/subscribe/automatic-transfer/{receipt_id}'))
 
     # 사용자 지갑 목록 조회
     def get_user_wallets(self, user_id='', sandbox=False):

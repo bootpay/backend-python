@@ -40,3 +40,27 @@ def test_cash_receipt_type_sent_when_given(monkeypatch):
     _request(client, cash_receipt_type='지출증빙', cash_receipt_identity_no='1234567890')
     assert captured['json']['cash_receipt_type'] == '지출증빙'
     assert captured['json']['cash_receipt_identity_no'] == '1234567890'
+
+
+def test_identity_fields_and_transfer_options(monkeypatch):
+    client, captured = _client_with_capture(monkeypatch)
+    _request(client, identity_type='personal', transfer_type='batch', automatic_transfer_user_id='u1')
+    j = captured['json']
+    assert j['identity_name'] == '홍길동'
+    assert j['identity_type'] == 'personal'
+    assert j['transfer_type'] == 'batch'
+    assert j['automatic_transfer_user_id'] == 'u1'
+    assert j['auth_type'] is None
+
+
+def test_lookup_automatic_transfer_billing_key(monkeypatch):
+    captured = {}
+
+    def fake_get(url, json=None, headers=None, params=None):
+        captured['url'] = url
+        return _Response()
+
+    monkeypatch.setattr('requests.get', fake_get)
+    client = BootpayBackend(client_key='ck', secret_key='sk', mode='development')
+    client.lookup_automatic_transfer_billing_key('rid')
+    assert captured['url'] == 'https://dev-api.bootpay.co.kr/v2/request/subscribe/automatic-transfer/rid'
